@@ -34,7 +34,7 @@
   <a href="https://github.com/Outlevo/outlevo-community/releases"><img src="https://img.shields.io/github/v/release/Outlevo/outlevo-community?label=release" alt="Latest release"></a>
 </p>
 
-**Give it your website. Get who to sell to, companies that fit, and emails built on quotes from their own sites. For founders and small B2B teams selling without an SDR.**
+**Give it your website. Get who to sell to, companies that fit, and emails built on quotes from their own sites. Runs on the Claude or ChatGPT plan you already pay for: no API key. For founders and small B2B teams selling without an SDR.**
 
 <p align="center">
   <img alt="outlevo start reads a website, finds companies that fit and writes emails, each with its quote and source" src=".github/assets/demo.gif" width="760">
@@ -44,17 +44,22 @@
 
 - **Every claim has its quote.** A fact is kept only if its quote is really on the page it names, and a first email that fails the checks cannot be approved.
 - **Nothing sends without you.** Every email and every answer to a reply waits for your approval. There is no autopilot.
-- **Yours, on your machine.** Free and open source, with your own model key, your mailbox and your data in one folder.
+- **Yours, on your machine.** Free and open source, on your Claude or ChatGPT plan (or your own API key), with your mailbox and your data in one folder.
 
 ## Quick start
 
-You need Node 22.13 or newer and an [Anthropic API key](https://console.anthropic.com/), which you pay for by use.
+You need Node 22.13 or newer and one of these, signed in:
+
+- [Claude Code](https://docs.anthropic.com/en/docs/claude-code) on your Claude plan (`npm i -g @anthropic-ai/claude-code`, then run `claude` once to sign in),
+- [Codex](https://github.com/openai/codex) on your ChatGPT plan (`npm i -g @openai/codex`, then `codex login`),
+- or an [Anthropic API key](https://console.anthropic.com/), paid by use.
 
 ```bash
 mkdir my-outbound && cd my-outbound
-export ANTHROPIC_API_KEY=...
 npx outlevo start https://yourcompany.com
 ```
+
+It picks the model by itself: your API key if `ANTHROPIC_API_KEY` is set, else Claude Code, else Codex. Or open Claude Code in an empty folder and say "set up Outlevo for https://yourcompany.com".
 
 Then open `sales-pack/index.html`. It finds the companies itself, and your own list is optional. One real run of 20 companies took about 13 minutes, at about 8 model calls per company in the pack. It runs on your machine and sends nothing until you say so. For the other commands below, run `npm install -g outlevo`, or put `npx` in front of each.
 
@@ -329,11 +334,13 @@ Everything is in `.outlevo/` next to where you run it, readable only by you: a S
 
 ## Model
 
-It uses the Anthropic API by default, on your own key, with no limit unless you set `model.max_calls_per_day`. Change the model with `outlevo config set model.name <id>`.
+`model.provider` is `auto` by default: your Anthropic API key if `ANTHROPIC_API_KEY` is set, else Claude Code on your Claude plan, else Codex on your ChatGPT plan. Choose one yourself with `outlevo config set model.provider anthropic`, `local-cli` (Claude Code) or `codex-cli` (Codex), and the model with `outlevo config set model.name <id>`.
 
-You can use Anthropic's local command-line tool instead with `outlevo config set model.provider local-cli`. Check that your plan's terms allow this kind of use before you do.
+- **Claude Code** runs in an empty folder of its own. A plain answer gets no tools; finding companies gets the web search tool and nothing else, so `start` finds companies on your plan too.
+- **Codex** runs read-only in an empty folder, with no web search, so it cannot find companies by search: give it your own list (`outlevo companies import`). With the default model name it uses your plan's own default model.
+- **Your API key** has no limit unless you set one.
 
-Or the OpenAI Codex command-line tool, on a ChatGPT subscription and with no API key: install it (`npm i -g @openai/codex`), run `codex login`, then `outlevo config set model.provider codex-cli` and `outlevo config set model.name <a model your plan has>`. It runs read-only in an empty folder, with no web search, so finding companies by search needs the Anthropic API; use your own list instead. `model.max_calls_per_day` counts these calls too. Check that your plan's terms allow this kind of use before you do.
+A subscription shares its usage limits with your other work, and `model.max_calls_per_day` caps the calls this makes. Check that your plan's terms allow this kind of use before you rely on it.
 
 ## Development
 

@@ -11,7 +11,7 @@ export type Config = {
   limits: { start_per_day: number; add_per_day: number; max_per_day: number; min_gap_minutes: number; send_hours: [number, number]; weekdays: number[]; timezone: string; bounce_stop_rate: number };
   warmup_start: string | null;
   do_not_contact: string[];
-  model: { provider: 'anthropic' | 'local-cli' | 'codex-cli'; name: string; max_calls_per_day: number };
+  model: { provider: 'auto' | 'anthropic' | 'local-cli' | 'codex-cli'; name: string; max_calls_per_day: number };
   booking_url: string;
   contacts: { max_lookups_per_day: number };
   loop_minutes: number;
@@ -28,7 +28,7 @@ export const DEFAULTS: Config = {
   limits: { start_per_day: 5, add_per_day: 3, max_per_day: 30, min_gap_minutes: 4, send_hours: [9, 17], weekdays: [1, 2, 3, 4, 5], timezone: 'America/New_York', bounce_stop_rate: 0.03 },
   warmup_start: null,
   do_not_contact: [],
-  model: { provider: 'anthropic', name: 'claude-opus-5-5', max_calls_per_day: 0 }, // 0: no limit. Your key, your call
+  model: { provider: 'auto', name: 'claude-opus-5-5', max_calls_per_day: 0 }, // auto: your key, else your Claude or ChatGPT plan. 0: no limit
   booking_url: '',
   contacts: { max_lookups_per_day: 0 }, // 0: no limit
   loop_minutes: 5,

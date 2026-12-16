@@ -8,7 +8,7 @@ import { DEFAULTS, loadConfig, loadSecrets, saveConfig, saveSecret, setPath } fr
 import { normalizeDomain, parseCsv } from '../src/csv.js';
 import { one } from '../src/db.js';
 import { cycle } from '../src/loop.js';
-import { AnthropicModel, BudgetExhausted, CodexCliModel, LocalCliModel, metered, ModelRefused, parseJson, usageToday } from '../src/model.js';
+import { AnthropicModel, BudgetExhausted, CodexCliModel, LocalCliModel, metered, ModelRefused, parseJson, resolveProvider, usageToday } from '../src/model.js';
 import { addCompany, addressFits } from '../src/pipeline.js';
 import { cloudOf, cloudUrlOk } from '../src/cloud.js';
 import { suppress } from '../src/compliance.js';
@@ -82,6 +82,37 @@ describe('model', () => {
     expect(args.slice(args.indexOf('--tools'), args.indexOf('--tools') + 2)).toEqual(['--tools', '']);
     expect(args.join(' ')).not.toContain('secret question');
     expect(stdin).toContain('secret question');
+  });
+});
+
+describe('the plan you already pay for', () => {
+  const withProvider = (provider: any) => ({ ...DEFAULTS, model: { ...DEFAULTS.model, provider } });
+  it('auto takes your key, else Claude Code, else Codex', () => {
+    expect(DEFAULTS.model.provider).toBe('auto');
+    expect(resolveProvider(DEFAULTS, { ANTHROPIC_API_KEY: 'k' }, () => true)).toBe('anthropic');
+    expect(resolveProvider(DEFAULTS, {}, (c) => c === 'claude')).toBe('local-cli');
+    expect(resolveProvider(DEFAULTS, {}, (c) => c === 'codex')).toBe('codex-cli');
+    expect(resolveProvider(DEFAULTS, {}, () => false)).toBe('anthropic');
+  });
+  it('a provider you chose stays, key or not', () => {
+    expect(resolveProvider(withProvider('codex-cli'), { ANTHROPIC_API_KEY: 'k' }, () => true)).toBe('codex-cli');
+  });
+  it('a search through Claude Code gets the web search tool and nothing else, with a turn limit', async () => {
+    let args: string[] = [];
+    const exec = ((_c: string, a: string[], _o: unknown, cb: (e: null, out: string) => void) => {
+      args = a; setImmediate(() => cb(null, JSON.stringify({ result: 'Found:\n{"companies":[]}' })));
+      return { stdin: { end() {} } };
+    }) as any;
+    expect(await new LocalCliModel('m', exec).searchJson!({ name: 'x', system: 's', user: 'u', schema: {}, maxSearches: 4 })).toEqual({ companies: [] });
+    expect(args.slice(args.indexOf('--tools'), args.indexOf('--tools') + 2)).toEqual(['--tools', 'WebSearch']);
+    expect(args.slice(args.indexOf('--allowedTools'), args.indexOf('--allowedTools') + 2)).toEqual(['--allowedTools', 'WebSearch']);
+    expect(args.slice(args.indexOf('--max-turns'), args.indexOf('--max-turns') + 2)).toEqual(['--max-turns', '7']);
+  });
+  it('Codex with the default Claude model name uses the plan\'s own model', async () => {
+    let args: string[] = [];
+    const exec = ((_c: string, a: string[], _o: unknown, cb: (e: null, out: string) => void) => { args = a; setImmediate(() => cb(null, '{"ok":true}')); return { stdin: { end() {} } }; }) as any;
+    await new CodexCliModel('claude-opus-5-5', exec).json({ name: 'x', system: 's', user: 'u', schema: {} });
+    expect(args).not.toContain('-m');
   });
 });
 

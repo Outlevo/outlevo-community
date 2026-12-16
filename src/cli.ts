@@ -338,7 +338,7 @@ main().catch((e) => {
   if (e instanceof NeedsConfirm) { console.error(e.message); process.exitCode = 2; return; }
   if ((e as any).exit) { console.error((e as Error).message); process.exitCode = (e as any).exit; return; }
   if (e instanceof CloudError && e.status === 402) console.error(`${e.message}\nMore credits: ${SIGNUP_URL}`);
-  else if (/authentication method/i.test((e as Error).message)) console.error('No model key. Set ANTHROPIC_API_KEY, or use a subscription instead: outlevo config set model.provider local-cli (Anthropic\'s command-line tool) or codex-cli (OpenAI Codex)');
+  else if (/authentication method/i.test((e as Error).message)) console.error('No model found. Install Claude Code and sign in (it runs on your Claude plan), or Codex for a ChatGPT plan, or set ANTHROPIC_API_KEY');
   else console.error((e as Error).message);
   process.exitCode = 1;
 });

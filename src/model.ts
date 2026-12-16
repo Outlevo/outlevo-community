@@ -1,6 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { execFile } from 'node:child_process';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Config } from './config.js';
@@ -86,18 +86,22 @@ export class AnthropicModel implements Model {
 /** The command the local provider runs: the name its maker gives it. */
 const LOCAL_CLI = 'claude';
 
-/** Through the model maker's local command-line tool. No tools, and no project setup, reach the model. */
+/**
+ * Through the model maker's local command-line tool, on a Claude subscription. No project setup reaches the model: it runs
+ * in an empty folder of its own. Plain answers get no tools at all; a search gets the web search tool and nothing else.
+ */
 export class LocalCliModel implements Model {
   constructor(private name: string, private exec: typeof execFile = execFile) {}
-  json<T>(r: JsonRequest): Promise<T> {
+  private ask<T>(r: JsonRequest, tools: string[], maxTurns?: number): Promise<T> {
     const prompt = `${r.user}\n\nAnswer with only a JSON object matching this schema:\n${JSON.stringify(r.schema)}`;
+    const toolArgs = tools.length ? ['--tools', tools.join(','), '--allowedTools', tools.join(',')] : ['--tools', ''];
     return new Promise((resolve, reject) => {
       // An empty folder of its own: the tool reads settings and MCP servers from where it runs, and a shared /tmp is open to anyone on the machine.
       const cwd = mkdtempSync(join(tmpdir(), 'outlevo-model-'));
-      const child = this.exec(LOCAL_CLI, ['-p', '--output-format', 'json', '--model', this.name, '--tools', '', '--system-prompt', r.system],
-        { maxBuffer: 20_000_000, timeout: 300_000, cwd }, (err, stdout) => {
+      const child = this.exec(LOCAL_CLI, ['-p', '--output-format', 'json', '--model', this.name, ...toolArgs, ...(maxTurns ? ['--max-turns', String(maxTurns)] : []), '--system-prompt', r.system],
+        { maxBuffer: 20_000_000, timeout: 600_000, cwd }, (err, stdout) => {
           rmSync(cwd, { recursive: true, force: true });
-          if (err) return reject(new Error(`The local model tool failed: ${err.message}`));
+          if (err) return reject(new Error((err as NodeJS.ErrnoException).code === 'ENOENT' ? 'Claude Code was not found. Install it (npm i -g @anthropic-ai/claude-code) and sign in with claude, or choose another model.provider' : `The local model tool failed: ${err.message}`));
           try {
             const outer = JSON.parse(String(stdout)) as { result?: string; is_error?: boolean };
             if (outer.is_error || !outer.result) return reject(new Error(`The local model tool failed: ${outer.result ?? 'no result'}`));
@@ -106,6 +110,11 @@ export class LocalCliModel implements Model {
         });
       child.stdin?.end(prompt);
     });
+  }
+  json<T>(r: JsonRequest): Promise<T> { return this.ask<T>(r, []); }
+  /** Finding companies on the subscription too: the web search tool only, and a turn limit in place of the API's search count. */
+  searchJson<T>(r: JsonRequest & { maxSearches: number }): Promise<T> {
+    return this.ask<T>({ ...r, user: `${r.user}\n\nUse at most ${r.maxSearches} web searches.` }, ['WebSearch'], r.maxSearches + 3);
   }
 }
 
@@ -125,7 +134,9 @@ export class CodexCliModel implements Model {
       const answerFile = join(cwd, 'answer.txt');
       const done = (fn: () => void) => { rmSync(cwd, { recursive: true, force: true }); fn(); };
       // `-` makes the tool read the prompt from stdin, so it never shows in the process list.
-      const child = this.exec(CODEX_CLI, ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', this.name, '--output-last-message', answerFile, '-'],
+      // a Claude model name (the default) means: the plan's own default model
+      const model = this.name && !this.name.startsWith('claude') ? ['-m', this.name] : [];
+      const child = this.exec(CODEX_CLI, ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', ...model, '--output-last-message', answerFile, '-'],
         { maxBuffer: 20_000_000, timeout: 300_000, cwd }, (err, stdout) => {
           let text = '';
           try { text = readFileSync(answerFile, 'utf8'); } catch { text = String(stdout ?? ''); }
@@ -158,7 +169,26 @@ export function metered(inner: Model, db: Db, limit: number, now: () => Date = (
   } as Model;
 }
 
+/** Whether a command is on the PATH (with Windows' extensions). */
+export function onPath(cmd: string, env = process.env): boolean {
+  const exts = process.platform === 'win32' ? (env.PATHEXT ?? '.EXE;.CMD;.BAT').split(';').concat('') : [''];
+  return (env.PATH ?? '').split(delimiter).some((d) => d && exts.some((x) => existsSync(join(d, cmd + x))));
+}
+
+/**
+ * provider 'auto' (the default): your API key if one is set, else the Claude subscription through Claude Code, else the
+ * ChatGPT subscription through Codex. So a fresh install runs on the plan you already pay for, with no key to make.
+ */
+export function resolveProvider(c: Config, env = process.env, has: (cmd: string) => boolean = (cmd) => onPath(cmd, env)): 'anthropic' | 'local-cli' | 'codex-cli' {
+  if (c.model.provider !== 'auto') return c.model.provider;
+  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return 'anthropic';
+  if (has(LOCAL_CLI)) return 'local-cli';
+  if (has(CODEX_CLI)) return 'codex-cli';
+  return 'anthropic';
+}
+
 export function makeModel(c: Config, db: Db): Model {
-  const inner = c.model.provider === 'local-cli' ? new LocalCliModel(c.model.name) : c.model.provider === 'codex-cli' ? new CodexCliModel(c.model.name) : new AnthropicModel(c.model.name);
+  const provider = resolveProvider(c);
+  const inner = provider === 'local-cli' ? new LocalCliModel(c.model.name) : provider === 'codex-cli' ? new CodexCliModel(c.model.name) : new AnthropicModel(c.model.name);
   return metered(inner, db, c.model.max_calls_per_day);
 }
