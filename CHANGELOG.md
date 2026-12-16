@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-16)
 
 - Runs on the plan you already pay for, with no API key: `model.provider` is now `auto` by default (your `ANTHROPIC_API_KEY` if set, else Claude Code on your Claude plan, else Codex on your ChatGPT plan). With Claude Code, `start` finds companies by itself too: the search gets Claude Code's web search tool and nothing else. A config that names a provider keeps it.
 - `CLAUDE.md`: open Claude Code in an empty folder and say "set up Outlevo for <your site>".
