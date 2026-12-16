@@ -18,6 +18,7 @@ import { buildPack } from './pack.js';
 import { cleanAsks } from './ask.js';
 import { enrich } from './enrich.js';
 import { importSignals } from './brought.js';
+import { runMcp } from './mcp.js';
 import { prepareSite, start } from './start.js';
 import { CONTROL } from './fetcher.js';
 
@@ -73,6 +74,8 @@ Running
   run --once
   dashboard [--port 5757]          Local page to review and approve. Without a terminal it only shows and stops
   status
+  mcp                              Local MCP server (stdio) for Claude Desktop, Codex or any MCP client: look at the pipeline, rewrite a waiting draft.
+                                   Read and draft only. Approving and sending stay in the dashboard and the terminal
 Outlevo Cloud (optional, paid)
   cloud connect                    Reads the key from stdin, or set OUTLEVO_KEY. From app.outlevo.com, Developers
   cloud status
@@ -306,6 +309,7 @@ async function main() {
       else console.log(`Open: ${d.url}${person ? '' : '\nView only: started without a terminal, so it cannot approve, answer or resume sending.'}`);
       return;
     }
+    case 'mcp': return runMcp(a);
     case 'status': {
       const count = (sql: string) => one<{ n: number }>(a.db, sql)?.n ?? 0;
       const s = { stopped: isStopped(a), companies: count('select count(*) as n from companies'), qualified: count("select count(*) as n from companies where status = 'qualified'"), contacts: count('select count(*) as n from contacts'), meetings: count("select count(*) as n from meetings where status = 'booked'"), to_review: reviewQueue(a).length, approved: count("select count(*) as n from drafts where status = 'approved'"), sent: count("select count(*) as n from drafts where status = 'sent'"), replies: count('select count(*) as n from replies') };
@@ -334,7 +338,7 @@ main().catch((e) => {
   if (e instanceof NeedsConfirm) { console.error(e.message); process.exitCode = 2; return; }
   if ((e as any).exit) { console.error((e as Error).message); process.exitCode = (e as any).exit; return; }
   if (e instanceof CloudError && e.status === 402) console.error(`${e.message}\nMore credits: ${SIGNUP_URL}`);
-  else if (/authentication method/i.test((e as Error).message)) console.error('No model key. Set ANTHROPIC_API_KEY, or use the local command-line tool from Anthropic: outlevo config set model.provider local-cli');
+  else if (/authentication method/i.test((e as Error).message)) console.error('No model key. Set ANTHROPIC_API_KEY, or use a subscription instead: outlevo config set model.provider local-cli (Anthropic\'s command-line tool) or codex-cli (OpenAI Codex)');
   else console.error((e as Error).message);
   process.exitCode = 1;
 });

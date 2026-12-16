@@ -192,6 +192,31 @@ outlevo check email.txt
 pbpaste | outlevo check -                                            # - reads the email from stdin
 ```
 
+## From a chat app (MCP)
+
+`outlevo mcp` is a local [MCP](https://modelcontextprotocol.io) server over stdio, so Claude Desktop, Codex or any MCP client can look at your pipeline and show it as short cards. It reads `.outlevo/` in the folder it starts in (or `OUTLEVO_HOME`). Add it to the client's config, with `cwd` or `OUTLEVO_HOME` pointing at the folder that holds your `.outlevo/`:
+
+```json
+{
+  "mcpServers": {
+    "outlevo": { "command": "npx", "args": ["-y", "outlevo", "mcp"], "env": { "OUTLEVO_HOME": "/path/to/your/.outlevo" } }
+  }
+}
+```
+
+That is the `claude_desktop_config.json` of Claude Desktop. For Codex, the same in `~/.codex/config.toml`:
+
+```toml
+[mcp_servers.outlevo]
+command = "npx"
+args = ["-y", "outlevo", "mcp"]
+env = { OUTLEVO_HOME = "/path/to/your/.outlevo" }
+```
+
+Tools: `status` (today's counts and model calls against your limit), `list_companies` and `company` (fit and why, and the people), `list_drafts` and `draft` (what waits for approval, with sources and checks), `replies` (recent replies and how they were classified) and `revise_draft` (rewrites the emails of the person a waiting draft belongs to, through the same checks as `outlevo rewrite`; the result waits for approval again and uses model calls). It can read and draft, and that is all: there is no tool to approve, send, reject, suppress, stop or resume, so those stay in `outlevo dashboard` and your terminal. Text from company pages and replies is shown as quoted text. Each card says which dashboard tab to open.
+
+What the cards show goes to the chat app and its provider, like anything else you paste there.
+
 ## Enrich your own list
 
 Already have a list of companies? `outlevo enrich` is the free, open-source way to enrich it without building tables. It reads a CSV with a column named `domain`, `website` or `url`, researches each company from its own site, and writes the list back as `companies.enriched.csv` next to it, with your columns first.
@@ -300,13 +325,15 @@ You are the sender, and the law applies to you (CAN-SPAM, GDPR, CASL and others)
 
 ## Where your data lives
 
-Everything is in `.outlevo/` next to where you run it, readable only by you: a SQLite database, your config and your secrets. What leaves it: page text and replies to your model provider, domains and addresses to Hunter if you use it, your mail to your mail server. It also visits the sites it researches (as `OutlevoCommunityBot`) and looks up DNS. While researching it reads the public job boards those sites link to, and searches SEC EDGAR for the company's name; turn either off with `outlevo config set signals.job_boards false` or `outlevo config set signals.sec_form_d false`. It reaches Outlevo only if you connect Cloud and run a `cloud` command.
+Everything is in `.outlevo/` next to where you run it, readable only by you: a SQLite database, your config and your secrets. What leaves it: page text and replies to your model provider (or, with `outlevo mcp`, the cards you ask your chat app for, to its provider), domains and addresses to Hunter if you use it, your mail to your mail server. It also visits the sites it researches (as `OutlevoCommunityBot`) and looks up DNS. While researching it reads the public job boards those sites link to, and searches SEC EDGAR for the company's name; turn either off with `outlevo config set signals.job_boards false` or `outlevo config set signals.sec_form_d false`. It reaches Outlevo only if you connect Cloud and run a `cloud` command.
 
 ## Model
 
 It uses the Anthropic API by default, on your own key, with no limit unless you set `model.max_calls_per_day`. Change the model with `outlevo config set model.name <id>`.
 
 You can use Anthropic's local command-line tool instead with `outlevo config set model.provider local-cli`. Check that your plan's terms allow this kind of use before you do.
+
+Or the OpenAI Codex command-line tool, on a ChatGPT subscription and with no API key: install it (`npm i -g @openai/codex`), run `codex login`, then `outlevo config set model.provider codex-cli` and `outlevo config set model.name <a model your plan has>`. It runs read-only in an empty folder, with no web search, so finding companies by search needs the Anthropic API; use your own list instead. `model.max_calls_per_day` counts these calls too. Check that your plan's terms allow this kind of use before you do.
 
 ## Development
 

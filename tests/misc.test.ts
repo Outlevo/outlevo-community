@@ -8,7 +8,7 @@ import { DEFAULTS, loadConfig, loadSecrets, saveConfig, saveSecret, setPath } fr
 import { normalizeDomain, parseCsv } from '../src/csv.js';
 import { one } from '../src/db.js';
 import { cycle } from '../src/loop.js';
-import { AnthropicModel, BudgetExhausted, LocalCliModel, metered, ModelRefused, parseJson } from '../src/model.js';
+import { AnthropicModel, BudgetExhausted, CodexCliModel, LocalCliModel, metered, ModelRefused, parseJson, usageToday } from '../src/model.js';
 import { addCompany, addressFits } from '../src/pipeline.js';
 import { cloudOf, cloudUrlOk } from '../src/cloud.js';
 import { suppress } from '../src/compliance.js';
@@ -179,5 +179,42 @@ describe('outlevo --version', () => {
     const out = execFileSync(process.execPath, ['--import', join(repo, 'node_modules/tsx/dist/esm/index.mjs'), join(repo, 'src/cli.ts'), '--version'], { cwd, encoding: 'utf8' });
     expect(out.trim()).toBe(JSON.parse(readFileSync(join(repo, 'package.json'), 'utf8')).version);
     expect(existsSync(join(cwd, '.outlevo'))).toBe(false);
+  });
+});
+
+describe('CodexCliModel', () => {
+  const fakeExec = (seen: { args: string[]; stdin: string; cwd: string }, answer: { file?: string; stdout?: string; err?: any }) => ((_c: string, args: string[], o: any, cb: any) => {
+    seen.args = args; seen.cwd = o.cwd;
+    setImmediate(() => {
+      if (answer.file !== undefined) writeFileSync(args[args.indexOf('--output-last-message') + 1]!, answer.file);
+      cb(answer.err ?? null, answer.stdout ?? '');
+    });
+    return { stdin: { end: (s: string) => { seen.stdin = s; } } };
+  }) as any;
+  const req = { name: 'x', system: 'be brief', user: 'secret question', schema: { type: 'object' } };
+  it('runs codex exec read-only with the prompt on stdin, and parses the last message', async () => {
+    const seen = { args: [] as string[], stdin: '', cwd: '' };
+    expect(await new CodexCliModel('gpt-x', fakeExec(seen, { file: 'Here: {"ok":true}' })).json(req)).toEqual({ ok: true });
+    expect(seen.args.slice(0, 4)).toEqual(['exec', '--skip-git-repo-check', '--sandbox', 'read-only']);
+    expect(seen.args[seen.args.indexOf('-m') + 1]).toBe('gpt-x');
+    expect(seen.args.at(-1)).toBe('-');
+    expect(seen.args.join(' ')).not.toContain('secret question');
+    expect(seen.stdin).toContain('secret question');
+    expect(seen.stdin).toContain('be brief');
+    expect(existsSync(seen.cwd)).toBe(false);
+  });
+  it('falls back to stdout, and says so plainly when the tool is missing or fails', async () => {
+    const seen = { args: [] as string[], stdin: '', cwd: '' };
+    expect(await new CodexCliModel('m', fakeExec(seen, { stdout: '{"a":2}' })).json(req)).toEqual({ a: 2 });
+    await expect(new CodexCliModel('m', fakeExec(seen, { err: Object.assign(new Error('spawn codex ENOENT'), { code: 'ENOENT' }) })).json(req)).rejects.toThrow(/Codex tool was not found.*codex login/);
+    await expect(new CodexCliModel('m', fakeExec(seen, { err: new Error('exit 1') })).json(req)).rejects.toThrow(/Codex tool failed/);
+    await expect(new CodexCliModel('m', fakeExec(seen, { file: 'no json' })).json(req)).rejects.toThrow(/did not answer in JSON/);
+  });
+  it('counts against the daily ceiling like every provider', async () => {
+    const a = testApp(); const seen = { args: [] as string[], stdin: '', cwd: '' };
+    const m = metered(new CodexCliModel('m', fakeExec(seen, { file: '{"ok":true}' })), a.db, 1, a.now);
+    await m.json(req);
+    expect(usageToday(a.db, 'model_call', a.now())).toBe(1);
+    await expect(m.json(req)).rejects.toBeInstanceOf(BudgetExhausted);
   });
 });

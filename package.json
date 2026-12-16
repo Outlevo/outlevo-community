@@ -45,10 +45,12 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.9.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "imapflow": "^2.12.1",
     "mailparser": "^3.14.5",
     "nodemailer": "^10.6.0",
-    "undici": "^8.12.4"
+    "undici": "^8.12.4",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/mailparser": "^3.9.0",

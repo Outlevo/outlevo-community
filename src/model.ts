@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { execFile } from 'node:child_process';
@@ -109,6 +109,36 @@ export class LocalCliModel implements Model {
   }
 }
 
+/** The command the Codex provider runs: the name its maker gives it. */
+const CODEX_CLI = 'codex';
+
+/**
+ * Through OpenAI's Codex command-line tool, on a ChatGPT subscription. Read-only sandbox, no web search, and no project setup:
+ * it runs in an empty folder of its own. It has no system-prompt flag, so the instructions go first in the prompt, which is read from stdin.
+ */
+export class CodexCliModel implements Model {
+  constructor(private name: string, private exec: typeof execFile = execFile) {}
+  json<T>(r: JsonRequest): Promise<T> {
+    const prompt = `Instructions:\n${r.system}\n\nTask:\n${r.user}\n\nAnswer with only a JSON object matching this schema:\n${JSON.stringify(r.schema)}`;
+    return new Promise((resolve, reject) => {
+      const cwd = mkdtempSync(join(tmpdir(), 'outlevo-model-'));
+      const answerFile = join(cwd, 'answer.txt');
+      const done = (fn: () => void) => { rmSync(cwd, { recursive: true, force: true }); fn(); };
+      // `-` makes the tool read the prompt from stdin, so it never shows in the process list.
+      const child = this.exec(CODEX_CLI, ['exec', '--skip-git-repo-check', '--sandbox', 'read-only', '-m', this.name, '--output-last-message', answerFile, '-'],
+        { maxBuffer: 20_000_000, timeout: 300_000, cwd }, (err, stdout) => {
+          let text = '';
+          try { text = readFileSync(answerFile, 'utf8'); } catch { text = String(stdout ?? ''); }
+          done(() => {
+            if (err) return reject(new Error((err as NodeJS.ErrnoException).code === 'ENOENT' ? `The Codex tool was not found. Install it (npm i -g @openai/codex) and sign in with codex login, or choose another model.provider` : `The Codex tool failed: ${err.message}`));
+            try { resolve(parseJson<T>(text)); } catch (e) { reject(e as Error); }
+          });
+        });
+      child.stdin?.end(prompt);
+    });
+  }
+}
+
 export const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 export function bumpUsage(db: Db, kind: string, at: Date) {
   run(db, 'insert into usage (day, kind, count) values (?, ?, 1) on conflict (day, kind) do update set count = count + 1', dayOf(at), kind);
@@ -129,6 +159,6 @@ export function metered(inner: Model, db: Db, limit: number, now: () => Date = (
 }
 
 export function makeModel(c: Config, db: Db): Model {
-  const inner = c.model.provider === 'local-cli' ? new LocalCliModel(c.model.name) : new AnthropicModel(c.model.name);
+  const inner = c.model.provider === 'local-cli' ? new LocalCliModel(c.model.name) : c.model.provider === 'codex-cli' ? new CodexCliModel(c.model.name) : new AnthropicModel(c.model.name);
   return metered(inner, db, c.model.max_calls_per_day);
 }

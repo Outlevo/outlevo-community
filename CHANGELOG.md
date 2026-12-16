@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `outlevo mcp`: a local MCP server over stdio for Claude Desktop, Codex or any MCP client. Tools `status`, `list_companies`, `company`, `list_drafts`, `draft`, `replies` and `revise_draft`, each answering with a short markdown card and the raw fields. Read and draft only: nothing can approve, send, reject, suppress, stop or resume. `revise_draft` uses the same rewrite and checks as `outlevo rewrite`, and the result waits for approval. Text from pages and replies is shown as quoted text. New dependency: `@modelcontextprotocol/sdk` (and `zod`).
+- A second subscription provider: the OpenAI Codex command-line tool, `outlevo config set model.provider codex-cli`. Runs `codex exec` read-only in an empty private folder, no web search, with the same daily ceiling on model calls.
 - Open roles from Recruitee (`<company>.recruitee.com`) and Workable (`apply.workable.com/<account>`) job boards, with the same rules as Greenhouse, Lever and Ashby: only a board the company's own site links to, carrying its name, and only postings with a publication date in the last 60 days. A Recruitee posting may link to the company's own careers domain. SmartRecruiters is not supported: its API's robots.txt allows no crawler but LinkedIn's.
 - Opt-out phrases in Dutch, Swedish, Danish, Czech and Ukrainian. In Russian, "отпишусь" ("I'll write back") no longer counts as a request to stop.
 - `outlevo check -` reads the email from stdin: `pbpaste | outlevo check -`.
