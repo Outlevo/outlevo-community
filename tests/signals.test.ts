@@ -140,6 +140,72 @@ describe('hiring signals from job boards', () => {
     expect(await go({ ...WORKABLE, name: 'Globex Corporation' })).toEqual([]);
   });
 
+  // Trimmed from a recorded /xml response (2026-12-23), company renamed, dates moved to the test's clock; descriptions cut short.
+  const PERSONIO = `<?xml version="1.0" encoding="UTF-8"?>
+<workzag-jobs>
+<position>
+    <id>2919702</id>
+    <subcompany>Northwind SE &amp; Co. KG</subcompany>
+    <office>Munich</office>
+    <additionalOffices>
+        <office>Berlin</office>
+    </additionalOffices>
+    <department>Go to Market</department>
+    <name>(Junior) Account Manager - Small Business DACH (d/f/m)</name>
+    <jobDescriptions>
+        <jobDescription>
+            <name>The Role: How you&#039;ll make an impact</name>
+            <value><![CDATA[<p>Based in <office>Munich</office> three days a week.</p>]]></value>
+        </jobDescription>
+    </jobDescriptions>
+    <employmentType>permanent</employmentType>
+    <seniority>entry-level</seniority>
+    <createdAt>2026-10-28T10:48:46+00:00</createdAt>
+    <applyUrl>https://northwind.jobs.personio.de/job/2919702</applyUrl>
+</position>
+<position>
+    <id>2919688</id>
+    <office>Remote &amp; Hybrid</office>
+    <name>Sales Development Representative</name>
+    <createdAt>2026-10-30T09:00:00+00:00</createdAt>
+</position>
+<position>
+    <id>17</id>
+    <name>Off Board</name>
+    <createdAt>2026-10-29T09:00:00+00:00</createdAt>
+    <applyUrl>https://globex.jobs.personio.de/job/17</applyUrl>
+</position>
+<position>
+    <id>18</id>
+    <name>Old Role</name>
+    <createdAt>2025-01-02T09:00:00+00:00</createdAt>
+    <applyUrl>https://northwind.jobs.personio.de/job/18</applyUrl>
+</position>
+<position><id>19</id><name></name><createdAt>2026-10-29T09:00:00+00:00</createdAt></position>
+</workzag-jobs>`;
+
+  it('reads Personio boards from their XML feed: name, createdAt, applyUrl, every office; a closed board (404) gives nothing (#32)', async () => {
+    expect(boardsIn([page('https://northwind.com/careers', '', ['https://northwind.jobs.personio.de/', 'https://www.personio.de/hr-software', 'https://Acme-HQ.jobs.personio.com/job/1?language=en', 'https://-bad.jobs.personio.de/'])]))
+      .toEqual([{ kind: 'personio', token: 'northwind' }, { kind: 'personio', token: 'acme-hq' }]);
+    expect(boardApi({ kind: 'personio', token: 'northwind' })).toBe('https://northwind.jobs.personio.de/xml?language=en');
+    expect(parseBoard({ kind: 'personio', token: 'northwind' }, PERSONIO, 'northwind.com', TUESDAY_NOON)).toEqual([
+      { title: '(Junior) Account Manager - Small Business DACH (d/f/m)', location: 'Munich; Berlin', posted_at: '2026-10-28', url: 'https://northwind.jobs.personio.de/job/2919702' },
+      { title: 'Sales Development Representative', location: 'Remote & Hybrid', posted_at: '2026-10-30', url: 'https://northwind.jobs.personio.de/job/2919688' },
+      { title: 'Off Board', location: null, posted_at: '2026-10-29', url: 'https://northwind.jobs.personio.de/' },
+      { title: 'Old Role', location: null, posted_at: '2025-01-02', url: 'https://northwind.jobs.personio.de/job/18' },
+    ]);
+    expect(parseBoard({ kind: 'personio', token: 'northwind' }, '<workzag-jobs>\n</workzag-jobs>', 'northwind.com')).toEqual([]);
+    expect(parseBoard({ kind: 'personio', token: 'northwind' }, '<!doctype html><title>Not found</title>', 'northwind.com')).toEqual([]);
+    const careers = page('https://northwind.com/careers', '', ['https://northwind.jobs.personio.de/']);
+    const go = (xml: string | undefined) => hiringFacts(testApp({ text: xml === undefined ? {} : { 'https://northwind.jobs.personio.de/xml?language=en': xml } }), 'northwind.com', [careers], 'Northwind');
+    expect((await go(PERSONIO)).map((f) => [f.text, f.source_url])).toEqual([
+      ['Hiring: Sales Development Representative (Remote & Hybrid)', 'https://northwind.jobs.personio.de/job/2919688'],
+      ['Hiring: Off Board', 'https://northwind.jobs.personio.de/'],
+      ['Hiring: (Junior) Account Manager - Small Business DACH (d/f/m) (Munich; Berlin)', 'https://northwind.jobs.personio.de/job/2919702'],
+    ]);
+    expect(await go(undefined)).toEqual([]);
+  });
+
   it('become dated facts the company is qualified and written on, with the posting as the source', async () => {
     const { a, r } = await researched();
     // Lever's someone-else-entirely is linked from their careers page but is not their board: left out

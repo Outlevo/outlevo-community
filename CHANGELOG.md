@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Open roles from Personio job boards (`<company>.jobs.personio.de` or `.jobs.personio.com`), read from the board's public XML feed with the same rules as the other boards: only a board the company's own site links to, and only postings published in the last 60 days. Each posting links to its own page and lists every office it names. A closed or unknown board (404) gives nothing. Thanks to @wiks-sq for checking the feed on live boards (#32).
+
 ## 0.3.0 (2026-12-16)
 
 - Runs on the plan you already pay for, with no API key: `model.provider` is now `auto` by default (your `ANTHROPIC_API_KEY` if set, else Claude Code on your Claude plan, else Codex on your ChatGPT plan). With Claude Code, `start` finds companies by itself too: the search gets Claude Code's web search tool and nothing else. A config that names a provider keeps it.

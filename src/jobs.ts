@@ -3,7 +3,7 @@ import { logEvent } from './db.js';
 import { CONTROL, type Page } from './fetcher.js';
 
 // Hiring signals from public job boards. A company that is hiring for a role is often buying for it, and a posting is a
-// dated, quotable fact. Greenhouse, Lever, Ashby, Recruitee and Workable publish every board as public JSON. A board counts only when the
+// dated, quotable fact. Greenhouse, Lever, Ashby, Recruitee and Workable publish every board as public JSON, Personio as public XML. A board counts only when the
 // company's own website links to it, so a posting is never pinned on the wrong company. No model call and no key.
 //
 //   Greenhouse  boards.greenhouse.io/<token>, job-boards.greenhouse.io/<token>  →  boards-api.greenhouse.io/v1/boards/<token>/jobs
@@ -15,9 +15,14 @@ import { CONTROL, type Page } from './fetcher.js';
 //               careers_url is often on the company's own careers domain (careers.<domain>), which safeUrl() allows.
 //   Workable    apply.workable.com/<account>  →  apply.workable.com/api/v1/widget/accounts/<account>   (GET; the v3 jobs API needs a POST)
 //               {name, jobs: [{title, url: apply.workable.com/j/<shortcode>, published_on: "2026-05-29", city, state, country, locations}]}
+//   Personio    <name>.jobs.personio.de (or .com)  →  <name>.jobs.personio.de/xml?language=en   (text/xml, no key, no paging)
+//               <workzag-jobs><position><id/><subcompany/><office/><additionalOffices><office/></additionalOffices><name/>
+//               <createdAt>2026-12-03T10:48:46+00:00</createdAt><applyUrl>https://<name>.jobs.personio.de/job/<id></applyUrl></position>
+//               An unknown or closed board is a 404 HTML page (no board, not "no roles"); a board with no openings has no <position>.
+//               robots.txt is per board and checked like any other host. Format from issue #32 (checked live 2026-12-22/23).
 // SmartRecruiters is left out on purpose: api.smartrecruiters.com/robots.txt disallows every crawler but LinkedIn's.
 
-export type Board = { kind: 'greenhouse' | 'lever' | 'ashby' | 'recruitee' | 'workable'; token: string; eu?: boolean };
+export type Board = { kind: 'greenhouse' | 'lever' | 'ashby' | 'recruitee' | 'workable' | 'personio'; token: string; eu?: boolean };
 export type Posting = { title: string; url: string; location: string | null; posted_at: string | null };
 
 /** A posting counts this long after its date; one with no date counts while it is listed. */
@@ -32,12 +37,18 @@ const PATTERNS: Array<[Board['kind'], RegExp]> = [
   // The board is the subdomain, so the token is a DNS label: letters, digits and inner hyphens only
   ['recruitee', /^https?:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.recruitee\.com(?:[/?#:]|$)/i],
   ['workable', /^https?:\/\/apply\.workable\.com\/([a-z0-9](?:[a-z0-9_-]{0,78}[a-z0-9])?)(?:[/?#]|$)/i],
+  ['personio', /^https?:\/\/([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.jobs\.personio\.(?:de|com)(?:[/?#:]|$)/i],
 ];
 /** Tokens that are a board host's own pages, not a company's board. */
 const NOT_BOARDS = ['embed', 'jobs', 'api', 'j', 'www', 'app', 'careers', 'support', 'help', 'blog', 'docs', 'status'];
 const HOSTS: Record<Board['kind'], RegExp> = {
   greenhouse: /(^|\.)greenhouse\.io$/i, lever: /(^|\.)lever\.co$/i, ashby: /(^|\.)ashbyhq\.com$/i,
-  recruitee: /(^|\.)recruitee\.com$/i, workable: /^apply\.workable\.com$/i,
+  recruitee: /(^|\.)recruitee\.com$/i, workable: /^apply\.workable\.com$/i, personio: /\.jobs\.personio\.(de|com)$/i,
+};
+/** Boards where every company is a subdomain of one host: only this board's own subdomain counts as the board. */
+const OWN_SUBDOMAIN: Partial<Record<Board['kind'], (token: string, host: string) => boolean>> = {
+  recruitee: (t, host) => host === `${t}.recruitee.com`,
+  personio: (t, host) => host === `${t}.jobs.personio.de` || host === `${t}.jobs.personio.com`,
 };
 
 /** The job boards the company's own pages link to, at most two. */
@@ -65,9 +76,10 @@ export function boardIsTheirs(b: Board, domain: string, name: string | null): bo
 export const boardApi = (b: Board) => b.kind === 'greenhouse' ? `https://boards-api.${b.eu ? 'eu.' : ''}greenhouse.io/v1/boards/${encodeURIComponent(b.token)}/jobs`
   : b.kind === 'lever' ? `https://api.lever.co/v0/postings/${encodeURIComponent(b.token)}?mode=json&limit=100`
   : b.kind === 'recruitee' ? `https://${b.token}.recruitee.com/api/offers/`
-  : b.kind === 'workable' ? `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(b.token)}` : `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(b.token)}`;
+  : b.kind === 'workable' ? `https://apply.workable.com/api/v1/widget/accounts/${encodeURIComponent(b.token)}`
+  : b.kind === 'personio' ? `https://${b.token}.jobs.personio.de/xml?language=en` : `https://api.ashbyhq.com/posting-api/job-board/${encodeURIComponent(b.token)}`;
 const boardPage = (b: Board) => b.kind === 'greenhouse' ? `https://boards.greenhouse.io/${b.token}` : b.kind === 'lever' ? `https://jobs.lever.co/${b.token}`
-  : b.kind === 'recruitee' ? `https://${b.token}.recruitee.com/` : b.kind === 'workable' ? `https://apply.workable.com/${b.token}/` : `https://jobs.ashbyhq.com/${b.token}`;
+  : b.kind === 'recruitee' ? `https://${b.token}.recruitee.com/` : b.kind === 'personio' ? `https://${b.token}.jobs.personio.de/` : b.kind === 'workable' ? `https://apply.workable.com/${b.token}/` : `https://jobs.ashbyhq.com/${b.token}`;
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.replace(CONTROL, '').replace(/\s+/g, ' ').trim().slice(0, max) : '') || null;
 const when = (v: unknown) => {
@@ -81,8 +93,9 @@ function safeUrl(raw: unknown, b: Board, domain: string) {
   try {
     const u = new URL(String(raw));
     const host = u.hostname.toLowerCase().replace(/^www\./, '');
-    // On Recruitee every company is a subdomain of the same host, so only this board's own subdomain counts
-    const board = b.kind === 'recruitee' ? host === `${b.token}.recruitee.com` : HOSTS[b.kind].test(host);
+    // On Recruitee and Personio every company is a subdomain of the same host, so only this board's own subdomain counts
+    const own = OWN_SUBDOMAIN[b.kind];
+    const board = own ? own(b.token, host) : HOSTS[b.kind].test(host);
     if (u.protocol === 'https:' && (board || host === domain || host.endsWith(`.${domain}`))) return u.href;
   } catch { /* not a URL */ }
   return boardPage(b);
@@ -92,8 +105,25 @@ function safeUrl(raw: unknown, b: Board, domain: string) {
 const places = (v: unknown) => (Array.isArray(v) ? v : []).filter((p) => p && p.hidden !== true).slice(0, 5)
   .map((p) => [p.city || p.name, p.state ?? p.region, p.country].map((x) => text(x, 60)).filter(Boolean).join(', ')).filter(Boolean).join('; ');
 
+/** Personio's XML as the plain objects the other boards give: one per <position>, its offices in one line. */
+const decodeXml = (s: string) => s.replace(/^<!\[CDATA\[([\s\S]*)\]\]>$/, '$1').replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n) % 0x110000))
+  .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&');
+const xmlTag = (xml: string, name: string) => { const m = new RegExp(`<${name}>([\\s\\S]*?)</${name}>`, 'i').exec(xml); return m ? decodeXml(m[1]!.trim()) : null; };
+function personioPositions(xml: string): Array<Record<string, unknown>> {
+  return [...xml.slice(0, 5_000_000).matchAll(/<position>([\s\S]*?)<\/position>/gi)].slice(0, 500).map((m) => {
+    const p = m[1]!.replace(/<jobDescriptions>[\s\S]*?<\/jobDescriptions>|<jobDescriptionCombined>[\s\S]*?<\/jobDescriptionCombined>/gi, '');
+    const extra = /<additionalOffices>([\s\S]*?)<\/additionalOffices>/i.exec(p)?.[1] ?? '';
+    const main = xmlTag(p.replace(/<additionalOffices>[\s\S]*?<\/additionalOffices>/gi, ''), 'office');
+    const offices = [main, ...[...extra.matchAll(/<office>([\s\S]*?)<\/office>/gi)].map((o) => decodeXml(o[1]!.trim()))]
+      .filter((o, i, all): o is string => Boolean(o) && all.indexOf(o) === i).slice(0, 5);
+    const id = xmlTag(p, 'id');
+    return { title: xmlTag(p, 'name'), id, location: offices.join('; ') || null, createdAt: xmlTag(p, 'createdAt'), applyUrl: xmlTag(p, 'applyUrl') };
+  });
+}
+
 /** The board's postings, as the API gives them, in one shape. Anything unreadable is left out. */
 export function parseBoard(b: Board, body: unknown, domain: string, now = new Date()): Posting[] {
+  if (b.kind === 'personio') body = typeof body === 'string' && /<workzag-jobs/i.test(body) ? { jobs: personioPositions(body) } : null;
   const list = (b.kind === 'lever' ? body : b.kind === 'recruitee' ? (body as { offers?: unknown } | null)?.offers : (body as { jobs?: unknown } | null)?.jobs) as unknown;
   if (!Array.isArray(list)) return [];
   const out: Posting[] = [];
@@ -106,11 +136,13 @@ export function parseBoard(b: Board, body: unknown, domain: string, now = new Da
     const location = text(b.kind === 'greenhouse' ? j.location?.name : b.kind === 'lever' ? j.categories?.location
       : b.kind === 'recruitee' ? (j.location || places(j.locations))
       : b.kind === 'workable' ? ([j.city, j.state, j.country].map((x) => text(x, 60)).filter(Boolean).join(', ') || places(j.locations)) : (j.location ?? j.locationName), 120);
+    // Personio's office is the name the company typed ("Munich", "HQ"), not an address: it is shown as written
     // Greenhouse's updated_at moves on any edit, so an old role would look new: only the first publication counts. A date in the future is no date.
     // Recruitee's updated_at moves on edits too: published_at is the date
-    const date = when(b.kind === 'greenhouse' ? j.first_published : b.kind === 'lever' ? j.createdAt : b.kind === 'recruitee' ? j.published_at : b.kind === 'workable' ? j.published_on : j.publishedAt);
+    const date = when(b.kind === 'greenhouse' ? j.first_published : b.kind === 'lever' ? j.createdAt : b.kind === 'recruitee' ? j.published_at : b.kind === 'workable' ? j.published_on : b.kind === 'personio' ? j.createdAt : j.publishedAt);
     const posted = date && date <= today ? date : null;
-    out.push({ title, location, posted_at: posted, url: safeUrl(b.kind === 'greenhouse' ? j.absolute_url : b.kind === 'lever' ? j.hostedUrl : b.kind === 'recruitee' ? j.careers_url : b.kind === 'workable' ? j.url : j.jobUrl, b, domain) });
+    out.push({ title, location, posted_at: posted, url: safeUrl(b.kind === 'greenhouse' ? j.absolute_url : b.kind === 'lever' ? j.hostedUrl : b.kind === 'recruitee' ? j.careers_url : b.kind === 'workable' ? j.url
+      : b.kind === 'personio' ? (j.applyUrl || (typeof j.id === 'string' && /^\d{1,12}$/.test(j.id) ? `https://${b.token}.jobs.personio.de/job/${j.id}` : null)) : j.jobUrl, b, domain) });
   }
   return out;
 }
@@ -132,7 +164,8 @@ export async function hiringFacts(a: App, domain: string, pages: Page[], name: s
   const facts: HiringFact[] = [];
   for (const b of boardsIn(pages)) {
     if (!boardIsTheirs(b, domain, name)) { logEvent(a.db, a.now(), 'company.job_board_skipped', { domain, board: b.kind, token: b.token, reason: 'not their name' }); continue; }
-    const body = await a.fetchJson(boardApi(b)).catch(() => null);
+    // Personio is XML; a 404 there is a closed or unknown board, which reads as nothing like any unreadable board
+    const body = await (b.kind === 'personio' ? a.fetchText(boardApi(b)) : a.fetchJson(boardApi(b))).catch(() => null);
     if (body === null) { logEvent(a.db, a.now(), 'company.job_board_unread', { domain, board: b.kind }); continue; }
     // Greenhouse and Recruitee name the company on each posting, Workable on the board: it has to be this one too
     const first = b.kind === 'greenhouse' ? (body as { jobs?: Array<{ company_name?: unknown }> }).jobs?.[0]?.company_name
