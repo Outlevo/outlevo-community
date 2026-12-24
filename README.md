@@ -34,17 +34,20 @@
   <a href="https://github.com/Outlevo/outlevo-community/releases"><img src="https://img.shields.io/github/v/release/Outlevo/outlevo-community?label=release" alt="Latest release"></a>
 </p>
 
-**Give it your website. Get who to sell to, companies that fit, and emails built on quotes from their own sites. Runs on the Claude or ChatGPT plan you already pay for: no API key. For founders and small B2B teams selling without an SDR.**
+**Outbound without an SDR eats hours a day: finding the companies that fit, then writing each one an email that is true about them. AI tools that do it for you make facts up and send without asking. Outlevo Community does the work on your machine and sends nothing without you. For founders and small B2B teams.**
+
+- **Who buys from you.** Give it your website, and the deals you won and lost if you have them: it works out your ICP.
+- **Companies that fit.** It finds them, reads their sites, job boards and SEC filings, and keeps only the ones that fit.
+- **Emails built on quotes.** Every fact quotes the company's own page, checked word for word in code.
+- **LinkedIn notes too.** A connection note and a follow-up for each company, for you to send by hand.
+- **Replies to meetings.** An interested reply gets a drafted answer with your booking link.
+- **Nothing sends without you.** Free and open source, on the Claude or ChatGPT plan you already pay for (no API key), with your data in one folder.
 
 <p align="center">
   <img alt="outlevo start reads a website, finds companies that fit and writes emails, each with its quote and source" src=".github/assets/demo.gif" width="760">
   <br />
   <em>Sped up, with made-up companies. <a href="https://outlevo.github.io/outlevo-community/">Open a full example pack, no install needed</a>.</em>
 </p>
-
-- **Every claim has its quote.** A fact is kept only if its quote is really on the page it names, and a first email that fails the checks cannot be approved.
-- **Nothing sends without you.** Every email and every answer to a reply waits for your approval. There is no autopilot.
-- **Yours, on your machine.** Free and open source, on your Claude or ChatGPT plan (or your own API key), with your mailbox and your data in one folder.
 
 ## Quick start
 
