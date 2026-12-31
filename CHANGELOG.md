@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 (2026-12-31)
 
 - Open roles from Personio job boards (`<company>.jobs.personio.de` or `.jobs.personio.com`), read from the board's public XML feed with the same rules as the other boards: only a board the company's own site links to, and only postings published in the last 60 days. Each posting links to its own page and lists every office it names. A closed or unknown board (404) gives nothing. Thanks to @wiks-sq for checking the feed on live boards (#32).
+- Dependencies: `nodemailer` 11.4.1 (malformed addresses are refused instead of repaired; the sender line Outlevo builds reads the same), `mailparser` 3.15.17 (bundles the domutils fix for CVE-2026-145164 and CVE-2026-145165), `imapflow` 2.15.3, `@modelcontextprotocol/sdk` 1.32.3, `@anthropic-ai/sdk` 1.20.0, `undici` 8.14.1.
 
 ## 0.3.0 (2026-12-16)
 
