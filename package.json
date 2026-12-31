@@ -48,7 +48,7 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "imapflow": "^2.12.1",
     "mailparser": "^3.14.5",
-    "nodemailer": "^10.6.0",
+    "nodemailer": "^11.4.1",
     "undici": "^8.12.4",
     "zod": "^4.6.7"
   },
